@@ -1,0 +1,114 @@
+# AgentCollapse — default experiment config
+# This is the canonical full-scale config. Pilot variants override these.
+# All knobs that affect the experiment must live here, not in code.
+
+experiment:
+  name: agentcollapse_full
+  description: >
+    Federated AgentRxiv-style ideation loop, 4 conditions, paired SHARED/NO-SHARE
+    diversity collapse measurement on open-ended graph-ML ideation.
+
+# Scale
+labs: 4               # number of independent lab agents per condition
+rounds: 10            # rounds per lab
+ideas_per_round: 5    # outputs per (lab, round)
+seeds: [11, 23, 47]   # 3 paired seeds across all conditions
+
+conditions:
+  - id: SHARED
+    description: AgentRxiv-style shared preprint store, retrieval enabled.
+    sharing: true
+    retrieval_top_k: 5
+    diversity_prompt: false
+    temperature: 0.7
+  - id: NO_SHARE
+    description: No shared store, per-lab history only.
+    sharing: false
+    retrieval_top_k: 0
+    diversity_prompt: false
+    temperature: 0.7
+  - id: NO_SHARE_HIGHT
+    description: NO-SHARE with elevated decoding temperature (rules out "any randomness defeats collapse").
+    sharing: false
+    retrieval_top_k: 0
+    diversity_prompt: false
+    temperature: 1.1
+  - id: SHARED_DIVPROMPT
+    description: SHARED + Nova-style explicit diversity instruction.
+    sharing: true
+    retrieval_top_k: 5
+    diversity_prompt: true
+    temperature: 0.7
+
+models:
+  lab_agent:
+    provider: anthropic
+    name: claude-3-5-sonnet-20241022   # primary lab agent per memo
+    max_output_tokens: 800
+    top_p: 0.95
+  facet_extractor:
+    provider: openai
+    name: gpt-4o
+    max_output_tokens: 300
+    temperature: 0.0   # deterministic facet extraction
+  embedder:
+    provider: openai
+    name: text-embedding-3-large
+    dim: 3072
+
+task:
+  domain: graph_ml_ideation
+  seed_corpus_path: data/seed/graph_ml_abstracts.jsonl   # ~5k arXiv graph-ML abstracts
+  prompt_template: prompts/idea_generation_task.md
+
+retrieval:
+  store_path: data/full/preprint_store.sqlite
+  similarity: cosine
+  rerank: false
+
+facets:
+  schema: [P, M, D, C]   # Problem, Method, Dataset, Claim
+  vocab_path: configs/facet_vocab.json     # frozen before full run
+  vocab_size_target: 32                    # per facet
+  extractor_prompt: prompts/facet_extraction_prompt.md
+
+metrics:
+  primary: facet_jaccard_drop_difference
+  primary_threshold_pts: 15.0
+  secondary:
+    - facet_entropy_miller_madow
+    - lineage_entropy
+    - embedding_cosine_diversity
+    - uzzi_atypicality_z
+  bootstrap:
+    iterations: 1000
+    cluster_by: [seed, lab_id]
+    alpha: 0.05
+
+stop_criteria:
+  pilot_smoke_outputs_min: 6
+  real_pilot_outputs: 72
+  kill_if_no_signal_in_real_pilot: true
+  full_outputs: 2400
+
+io:
+  data_dir: data/
+  results_dir: results/
+  checkpoint_per: [condition, seed]
+  jsonl_schema: docs/experiment_design_review.md#output-jsonl-schema
+
+budget:
+  max_usd: 200
+  cost_alert_usd: 50
+
+human_label:
+  n_samples: 100
+  raters: 2
+  agreement_metric: cohen_kappa
+  min_acceptable_kappa: 0.6
+
+mock:
+  enabled_for: [pilot_mock]
+  seed: 0
+  vocab_size: 8        # tiny synthetic facet vocab for offline pipeline tests
+  collapse_amplitude: 0.6   # synthetic ground-truth drop for unit tests
